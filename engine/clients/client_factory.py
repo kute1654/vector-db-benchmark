@@ -1,4 +1,5 @@
 from abc import ABC
+from itertools import product
 from typing import List, Type
 
 from engine.base_client.client import (
@@ -114,10 +115,58 @@ class ClientFactory(ABC):
         )
         return engine_uploader
 
+    @staticmethod
+    def _expand_params(params: dict) -> List[dict]:
+        if not isinstance(params, dict) or not params:
+            return [params]
+        option_keys, option_values, fixed = [], [], {}
+        for key, value in params.items():
+            if isinstance(value, list):
+                option_keys.append(key)
+                option_values.append(value)
+            else:
+                fixed[key] = value
+        if not option_keys:
+            return [params]
+        expanded = []
+        for combo in product(*option_values):
+            merged = {**fixed}
+            for key, value in zip(option_keys, combo):
+                merged[key] = value
+            expanded.append(merged)
+        return expanded
+
+    @classmethod
+    def _expand_search_params(cls, search_params: dict) -> List[dict]:
+        if not isinstance(search_params, dict) or not search_params:
+            return [search_params]
+        base = {key: value for key, value in search_params.items() if key != "params"}
+        params = search_params.get("params", {})
+        if not isinstance(params, dict):
+            params = {}
+        return [
+            {**expanded_base, "params": expanded_params}
+            for expanded_base in cls._expand_params(base)
+            for expanded_params in cls._expand_params(params)
+        ]
+
     def _create_searchers(self, experiment) -> List[BaseSearcher]:
         engine_searcher_class: Type[BaseSearcher] = ENGINE_SEARCHERS[
             experiment["engine"]
         ]
+
+        raw_search_params = experiment.get("search_params", [{}])
+        if raw_search_params is None:
+            search_params_list = [{}]
+        elif isinstance(raw_search_params, list):
+            search_params_list = raw_search_params
+        elif isinstance(raw_search_params, dict):
+            search_params_list = [raw_search_params]
+        else:
+            raise RuntimeError("search_params must be an object or array")
+        expanded_search_params = []
+        for search_params in search_params_list:
+            expanded_search_params.extend(self._expand_search_params(search_params))
 
         engine_searchers = [
             engine_searcher_class(
@@ -127,7 +176,7 @@ class ClientFactory(ABC):
                     "pgvector", "myscale"] else {**experiment.get("connection_params", {}), **experiment.get("upload_params", {})},
                 search_params=search_params,
             )
-            for search_params in experiment.get("search_params", [{}])
+            for search_params in expanded_search_params
         ]
         return engine_searchers
 
@@ -135,20 +184,22 @@ class ClientFactory(ABC):
         meta = {
             "engine": {
                 "name": experiment["engine"],
-                "branch": experiment["branch"],
-                "version": experiment["version"],
-                "commit": experiment["commit"],
-                "link": experiment["link"],
-                "remark": experiment["remark"],
-                "other": experiment["other"],
+                "branch": experiment.get("branch", ""),
+                "version": experiment.get("version", ""),
+                "commit": experiment.get("commit", ""),
+                "link": experiment.get("link", ""),
+                "remark": experiment.get("remark", ""),
+                "other": experiment.get("other", ""),
             },
-            "index_type": experiment["index_type"],
+            "index_type": experiment.get(
+                "index_type", experiment.get("upload_params", {}).get("index_type", "")
+            ),
             "dataset": dataset_name,
             "dataset_group": dataset_config["group_name"],
-            "dataset_tag": dataset_config["tag"],
-            "platform": experiment["platform"],
-            "time_stamp": experiment["time_stamp"],
-            "run_date": experiment["run_date"],
+            "dataset_tag": dataset_config.get("tag", ""),
+            "platform": experiment.get("platform", ""),
+            "time_stamp": experiment.get("time_stamp", ""),
+            "run_date": experiment.get("run_date", ""),
         }
 
         return BaseClient(

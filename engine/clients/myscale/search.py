@@ -23,6 +23,7 @@ class MyScaleSearcher(BaseSearcher):
     client: Client = None
     distance: str = None
     host: str = None
+    table_name: str = MYSCALE_DATABASE_NAME
     parser = MyScaleConditionParser()
     connection_params: dict = {}
 
@@ -38,6 +39,7 @@ class MyScaleSearcher(BaseSearcher):
         cls.distance = DISTANCE_MAPPING[distance]
         cls.search_params = search_params
         cls.connection_params = connection_params
+        cls.table_name = connection_params.get("table", MYSCALE_DATABASE_NAME)
 
     @classmethod
     def vector_search(cls, vector: List[float], meta_conditions, top: Optional[int]) -> List[Tuple[int, float]]:
@@ -48,7 +50,7 @@ class MyScaleSearcher(BaseSearcher):
         if par != "":
             par = par[2:]
 
-        search_str = f"SELECT id, distance({par})(vector, {vector}) as dis FROM {MYSCALE_DATABASE_NAME}"
+        search_str = f"SELECT id, distance({par})(vector, {vector}) as dis FROM {cls.table_name}"
 
         if meta_conditions is not None:
             search_str += f" prewhere {cls.parser.parse(meta_conditions=meta_conditions)}"
@@ -95,7 +97,7 @@ class MyScaleSearcher(BaseSearcher):
         SELECT
             id,
             HybridSearch('dense_alpha={dense_alpha}', 'fusion_type={fusion_type}', 'fusion_weight={fusion_weight}', 'fusion_k={fusion_k}')(vector, {query.query_text_column}, %s, %s) AS dis
-        FROM {MYSCALE_DATABASE_NAME}
+        FROM {cls.table_name}
         ORDER BY dis DESC
         LIMIT {top}
         """
@@ -163,7 +165,7 @@ class MyScaleSearcher(BaseSearcher):
         SELECT
             id,
             TextSearch({query.query_text_column},'{remove_punctuation(query.query_text)}') AS dis
-        FROM {MYSCALE_DATABASE_NAME}
+        FROM {cls.table_name}
         ORDER BY dis DESC
         LIMIT {top}
         """

@@ -414,10 +414,10 @@
     "queries": 1000,
     "distance": "dot",
     "type": "h5",
-    "path": "downloaded/laion-768-1m-ip/laion-1m-test-ip.hdf5",
+    "path": "downloads/laion-1m-test-ip.hdf5",
     "group_name": "laion-768-1m-ip",
     "tag": "no-filter",
-    "link": "https://myscale-datasets.s3.ap-southeast-1.amazonaws.com/laion-1m-test-ip.hdf5"
+    "link": ""
   },
   {
     "name": "laion-768-5m-ip",

@@ -12,6 +12,7 @@ class MyScaleUploader(BaseUploader):
     client: Client = None
     upload_params = {}
     distance: str = None
+    table_name: str = MYSCALE_DATABASE_NAME
 
     # def get_other_client(self):
     @classmethod
@@ -29,6 +30,7 @@ class MyScaleUploader(BaseUploader):
             print(f"MyScale get exception: {e}")
         cls.upload_params = upload_params
         cls.distance = DISTANCE_MAPPING[distance]
+        cls.table_name = connection_params.get("table", MYSCALE_DATABASE_NAME)
 
     @classmethod
     def upload_batch(cls, ids: List[int], vectors: List[list], metadata: List[Optional[dict]]):
@@ -56,7 +58,7 @@ class MyScaleUploader(BaseUploader):
 
         while True:
             try:
-                cls.client.insert(MYSCALE_DATABASE_NAME, res, column_names=col_list)
+                cls.client.insert(cls.table_name, res, column_names=col_list)
                 break
             except Exception as e:
                 print(f"MyScale upload exception {e}")
@@ -67,7 +69,7 @@ class MyScaleUploader(BaseUploader):
         print("MyScale post upload: distance {}, cls.distance {}".format(distance, cls.distance))
         # Create vector index
         # index_parameter_str = "\'metric_type={}\'".format('IP' if cls.distance == 'COSINE' else cls.distance)
-        use_optimize = cls.upload_params.get("optimizers_config").get("optimize_final", True)
+        use_optimize = (cls.upload_params.get("optimizers_config") or {}).get("optimize_final", True)
         only_text_search = cls.upload_params.get("only_text_search", False)
         if use_optimize:
             # prepare index create str
@@ -76,16 +78,16 @@ class MyScaleUploader(BaseUploader):
                 index_parameter_str += ("'{}={}'" if index_parameter_str == "" else ",'{}={}'").format(
                     key, cls.upload_params.get('index_params', {})[key])
 
-            index_create_str = f"alter table {MYSCALE_DATABASE_NAME} add vector index {MYSCALE_DATABASE_NAME}_{get_random_string(4)} vector type {cls.upload_params['index_type']}({index_parameter_str})"
+            index_create_str = f"alter table {cls.table_name} add vector index {cls.table_name}_{get_random_string(4)} vector type {cls.upload_params['index_type']}({index_parameter_str})"
             # optimize table
             optimize_begin_time = time.time()
-            check_optimize_str = f"select count(*) from system.parts where table='{MYSCALE_DATABASE_NAME}' and active=1"
-            check_merges_str = f"select count(*) from system.merges where table='{MYSCALE_DATABASE_NAME}'"
+            check_optimize_str = f"select count(*) from system.parts where table='{cls.table_name}' and active=1"
+            check_merges_str = f"select count(*) from system.merges where table='{cls.table_name}'"
             data_parts = -1
             is_merging = True
             while data_parts != 1:
                 try:
-                    optimize_str = "optimize table {} final".format(MYSCALE_DATABASE_NAME)
+                    optimize_str = "optimize table {} final".format(cls.table_name)
                     print(f">>> {optimize_str}")
                     cls.client.command(optimize_str)
                 except Exception as e1:
@@ -102,7 +104,7 @@ class MyScaleUploader(BaseUploader):
                         # optimize in replicate mode
                         try:
                             print(f"exp: {e1}, MyScale may run by multi replicates mode..")
-                            optimize_str = f"optimize table replicas.{MYSCALE_DATABASE_NAME} on cluster '{'{cluster}'}' final"
+                            optimize_str = f"optimize table replicas.{cls.table_name} on cluster '{'{cluster}'}' final"
                             print(f">>> {optimize_str}")
                             cls.client.command(optimize_str)
                         except Exception as e3:
@@ -125,10 +127,10 @@ class MyScaleUploader(BaseUploader):
         # waiting for vector index create finished
         shard = cls.upload_params.get("shard", 1)
         replicate = cls.upload_params.get("replicate", 1)
-        check_index_status = f"select status from system.vector_indices where table='{MYSCALE_DATABASE_NAME}'"
+        check_index_status = f"select status from system.vector_indices where table='{cls.table_name}'"
         if shard != 1 or replicate != 1:
             cluster = "{cluster}"
-            check_index_status = f"select status from clusterAllReplicas('{cluster}', system.vector_indices) where table = '{MYSCALE_DATABASE_NAME}'"
+            check_index_status = f"select status from clusterAllReplicas('{cluster}', system.vector_indices) where table = '{cls.table_name}'"
         if not only_text_search:
             print(f">>> {check_index_status}")
             while True:
@@ -149,10 +151,10 @@ class MyScaleUploader(BaseUploader):
         tantivy_idx_cols = cls.upload_params.get('tantivy_idx_cols', [])
         tantivy_idx_params = str(cls.upload_params.get('tantivy_idx_params', {}))
         if len(tantivy_idx_cols) != 0:
-            index_name = f"{MYSCALE_DATABASE_NAME}_{get_random_string(4)}"
+            index_name = f"{cls.table_name}_{get_random_string(4)}"
             index_cols = ",".join(tantivy_idx_cols)
-            index_create_str = f"alter table {MYSCALE_DATABASE_NAME} add index {index_name} ({index_cols}) type fts('{tantivy_idx_params}') GRANULARITY 1;"
-            index_materialize_str = f"ALTER TABLE {MYSCALE_DATABASE_NAME} MATERIALIZE INDEX {index_name};"
+            index_create_str = f"alter table {cls.table_name} add index {index_name} ({index_cols}) type fts('{tantivy_idx_params}') GRANULARITY 1;"
+            index_materialize_str = f"ALTER TABLE {cls.table_name} MATERIALIZE INDEX {index_name};"
             print(f">>> {index_create_str}")
             cls.client.command(index_create_str)
             print(f">>> {index_materialize_str}")

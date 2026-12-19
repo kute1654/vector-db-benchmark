@@ -86,8 +86,14 @@ def run(
             if datasets_need_run != "" and datasets_need_run != dataset_name:
                 # skip unmatched datasets
                 continue
+            stage = "skip configure/upload, only run search" if skip_upload else (
+                f"this experiment will recreate vector index {len(selected_engines.keys())} times")
             print(
-                f"try running experiment: [name ⚙️ {engine_name} ### dataset: 📚 {dataset_name}], this experiment will recreate vector index {len(selected_engines.keys())} times")
+                f"try running experiment: [name ⚙️ {engine_name} ### dataset: 📚 {dataset_name}], {stage}")
+            if not isinstance(engine_config.get("connection_params"), dict):
+                engine_config["connection_params"] = {}
+            engine_config["connection_params"].setdefault("host", host)
+            engine_config["connection_params"].setdefault("port", port)
             client = ClientFactory(host).build_client(engine_config, dataset_name, dataset_config)
             # before testing, you should download dataset
             dataset = Dataset(dataset_config)

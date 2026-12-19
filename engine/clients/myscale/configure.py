@@ -9,6 +9,7 @@ from engine.clients.myscale.config import *
 
 class MyScaleConfigurator(BaseConfigurator):
     client: Client = None
+    table_name: str = MYSCALE_DATABASE_NAME
 
     def __init__(self, host, collection_params: dict, connection_params: dict):
         super().__init__(host, collection_params, connection_params)
@@ -19,6 +20,7 @@ class MyScaleConfigurator(BaseConfigurator):
                                                    port=connection_params.get('port', 8123),
                                                    username=connection_params.get("user", MYSCALE_DEFAULT_USER),
                                                    password=connection_params.get("password", MYSCALE_DEFAULT_PASSWD))
+        cls.table_name = connection_params.get("table", MYSCALE_DATABASE_NAME)
 
     def clean(self):
         pass
@@ -27,7 +29,7 @@ class MyScaleConfigurator(BaseConfigurator):
     def sub_recreate(cls, distance, vector_size, collection_params, extra_columns_name, extra_columns_type):
         shard = collection_params.get("shard", 1)
         replicate = collection_params.get("replicate", 1)
-        use_optimize = collection_params.get("optimizers_config").get("optimize_final", True)
+        use_optimize = (collection_params.get("optimizers_config") or {}).get("optimize_final", True)
 
         # get payloads data
         structured_columns = ""
@@ -40,22 +42,22 @@ class MyScaleConfigurator(BaseConfigurator):
             index_parameter_str += ("'{}={}'" if index_parameter_str == "" else ",'{}={}'").format(
                 key, collection_params.get('index_params', {})[key])
 
-        vector_index_inner = f"vector index {MYSCALE_DATABASE_NAME}_{get_random_string(4)} vector type {collection_params['index_type']}({index_parameter_str}),"
+        vector_index_inner = f"vector index {cls.table_name}_{get_random_string(4)} vector type {collection_params['index_type']}({index_parameter_str}),"
         if use_optimize:
             vector_index_inner = ""
 
         # TODO Subsequently, based on the payloads data of the HDF5 dataset, this function will continue to be improved.
         if shard == 1 and replicate == 1:
-            drop_table = f"DROP TABLE IF EXISTS default.{MYSCALE_DATABASE_NAME} sync"
+            drop_table = f"DROP TABLE IF EXISTS default.{cls.table_name} sync"
             print(f">>> {drop_table}")
             cls.client.command(drop_table)
-            create_table = f"create table default.{MYSCALE_DATABASE_NAME}(id UInt32, vector Array(Float32), {structured_columns} {vector_index_inner} CONSTRAINT check_length CHECK length(vector) = {vector_size}) engine MergeTree order by id"
+            create_table = f"create table default.{cls.table_name}(id UInt32, vector Array(Float32), {structured_columns} {vector_index_inner} CONSTRAINT check_length CHECK length(vector) = {vector_size}) engine MergeTree order by id"
             print(f">>> {create_table}")
             cls.client.command(create_table)
         else:
             cluster = "{cluster}"
-            drop_table1 = f"DROP TABLE IF EXISTS replicas.{MYSCALE_DATABASE_NAME} sync"
-            drop_table2 = f"DROP TABLE IF EXISTS default.{MYSCALE_DATABASE_NAME} sync"
+            drop_table1 = f"DROP TABLE IF EXISTS replicas.{cls.table_name} sync"
+            drop_table2 = f"DROP TABLE IF EXISTS default.{cls.table_name} sync"
             drop_database = f"DROP DATABASE IF EXISTS replicas ON CLUSTER '{cluster}' sync"
             print("drop table replica: " + drop_table1)
             cls.client.command(drop_table1)
@@ -67,7 +69,7 @@ class MyScaleConfigurator(BaseConfigurator):
             create_database = f"CREATE DATABASE IF NOT EXISTS replicas on cluster '{cluster}'"
             print("create database: " + create_database)
             cls.client.command(create_database)
-            create_table = f"create table replicas.{MYSCALE_DATABASE_NAME} (id UInt32, vector Array(Float32), {structured_columns} {vector_index_inner} CONSTRAINT check_length CHECK length(vector) = {vector_size}) "
+            create_table = f"create table replicas.{cls.table_name} (id UInt32, vector Array(Float32), {structured_columns} {vector_index_inner} CONSTRAINT check_length CHECK length(vector) = {vector_size}) "
             create_table += " ENGINE = ReplicatedMergeTree("
             # create_table += " ENGINE = ReplicatedMergeTree('/clickhouse/{installation}/{cluster}/tables/{shard}/replicas/"
             # create_table += f"{MYSCALE_DATABASE_NAME}"
@@ -76,7 +78,7 @@ class MyScaleConfigurator(BaseConfigurator):
             print("create replicated table: " + create_table)
             cls.client.command(create_table)
             # Fixme Does distribute need vector_index_inner ？
-            create_distribute = f"create table default.{MYSCALE_DATABASE_NAME} (id UInt32, vector Array(Float32), {structured_columns} CONSTRAINT check_length CHECK length(vector) = {vector_size}) engine Distributed('{cluster}', 'replicas', '{MYSCALE_DATABASE_NAME}', rand())"
+            create_distribute = f"create table default.{cls.table_name} (id UInt32, vector Array(Float32), {structured_columns} CONSTRAINT check_length CHECK length(vector) = {vector_size}) engine Distributed('{cluster}', 'replicas', '{cls.table_name}', rand())"
             print("create distributed table: " + create_distribute)
             cls.client.command(create_distribute)
         print("myscale recreate finished!")
