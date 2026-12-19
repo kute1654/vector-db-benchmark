@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-from benchmark import DATASETS_DIR, ROOT_DIR
+from benchmark import DATASETS_CONFIG_DIR, ROOT_DIR
 
 
 def read_engine_configs() -> dict:
@@ -29,7 +29,7 @@ def read_engine_configs() -> dict:
 
 def read_dataset_config():
     all_configs = {}
-    datasets_config_path = DATASETS_DIR / "datasets.json"
+    datasets_config_path = DATASETS_CONFIG_DIR / "datasets.json"
     with open(datasets_config_path, "r") as fd:
         configs = json.load(fd)
         for config in configs:

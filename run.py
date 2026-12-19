@@ -5,7 +5,7 @@ import tarfile
 import time
 import typer
 from qcloud_cos import CosClientError, CosServiceError, CosConfig, CosS3Client
-from benchmark import ROOT_DIR
+from benchmark import RESULTS_DIR
 from benchmark.config_read import read_dataset_config, read_engine_configs
 from benchmark.dataset import Dataset
 from engine.base_client import IncompatibilityError
@@ -116,7 +116,7 @@ def run(
             time_stamp = int(time.time() * 1000)
             print("🔥 tar results file...")
             with tarfile.open(f"results-{time_stamp}.tar.gz", "w:gz") as tar:
-                tar.add(ROOT_DIR / "results", arcname=os.path.basename(ROOT_DIR / "results"))
+                tar.add(RESULTS_DIR, arcname=RESULTS_DIR.name)
 
             print(f"🔥 uploading results-{time_stamp}.tar.gz to S3...")
             results_file_compressed = f"results-{time_stamp}.tar.gz"

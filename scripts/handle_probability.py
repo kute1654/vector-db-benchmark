@@ -4,7 +4,7 @@ from common import walk_result_file_paths
 
 # This script won't change origin benchmark result files.
 # It will generate new directory for each filter ratio.
-from_path = "../results"
+from_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "results", "vector-db-benchmark")
 dataset_name = "laion-768-5m-ip-probability"
 
 for file in walk_result_file_paths(root_path=from_path):
